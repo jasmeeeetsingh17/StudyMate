@@ -1,3 +1,89 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+:root {
+    color-scheme: light;
+    --paper: #f4f7f5;
+    --surface: #ffffff;
+    --sunken: #eaf0ec;
+    --ink: #15231d;
+    --muted: #55645d;
+    --line: #d9e2dd;
+    --accent: #1f6b4f;
+    --on-accent: #ffffff;
+    --marker: #ffe25c;
+    --marker-soft: #fff0a3;
+    --danger: #b42b2c;
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+    --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #111714;
+    --surface: #19211e;
+    --sunken: #222c28;
+    --ink: #e9f0ec;
+    --muted: #a0afa8;
+    --line: #2d3934;
+    --accent: #72d0a3;
+    --on-accent: #0d1f17;
+    --marker: #f0d655;
+    --marker-soft: #4a4215;
+    --danger: #ff8f8a;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+}
+
+@theme inline {
+    --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+    --font-display: "Bricolage Grotesque Variable", "Instrument Sans Variable", system-ui, sans-serif;
+    --color-paper: var(--paper);
+    --color-surface: var(--surface);
+    --color-sunken: var(--sunken);
+    --color-ink: var(--ink);
+    --color-muted: var(--muted);
+    --color-line: var(--line);
+    --color-accent: var(--accent);
+    --color-on-accent: var(--on-accent);
+    --color-danger: var(--danger);
+}
+
+@layer base {
+    body { @apply bg-paper text-ink font-sans antialiased; }
+    h1, h2, h3 { @apply font-display font-semibold tracking-tight text-balance; }
+    button, select, [role="button"] { cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+
+@layer components {
+    .btn, .btn-primary, .btn-quiet, .btn-danger {
+        @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-11 font-medium whitespace-nowrap transition-colors disabled:opacity-50;
+    }
+    .btn-primary { @apply bg-accent text-on-accent; }
+    .btn-primary:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 86%, var(--ink)); }
+    .btn-quiet { @apply border border-line bg-surface hover:bg-sunken; }
+    .btn-danger { @apply border border-line bg-surface text-danger hover:bg-sunken; }
+    .icon-btn { @apply inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink; }
+    .field { @apply w-full min-h-11 rounded-lg border border-line bg-surface px-3 py-2 text-ink placeholder:text-muted; }
+    .label { @apply mb-1.5 block text-sm font-medium; }
+    .panel { @apply rounded-2xl border border-line bg-surface; }
+    /* Highlighter pen: marks where you are, and sweeps across finished tasks. */
+    .marked { @apply rounded-sm px-1.5; background: var(--marker); color: #15231d; }
+    .marked-done {
+        background: linear-gradient(var(--marker-soft), var(--marker-soft)) no-repeat 0 55% / 100% 82%;
+        box-decoration-break: clone;
+        -webkit-box-decoration-break: clone;
+    }
+}
+
+@keyframes sweep { from { background-size: 0 82%; } }
+@keyframes appear { from { opacity: 0; transform: translateY(8px); } }
+.sweep { animation: sweep 320ms ease-out; }
+
+dialog { margin: auto; color: inherit; }
+dialog[open] { animation: appear 160ms ease-out; }
+dialog::backdrop { background: rgb(8 16 12 / 0.5); }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

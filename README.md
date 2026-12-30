@@ -1,315 +1,78 @@
-# 📚 StudyMate - Smart Task Management for Students
+# StudyMate
 
-A modern, beautiful, and feature-rich task management application designed specifically for students to organize their study schedule, track assignments, and boost productivity.
+A full-stack study planner. Plan tasks, focus on one at a time and see your progress.
 
-![StudyMate Banner](https://img.shields.io/badge/Version-2.0.0-blue) ![React](https://img.shields.io/badge/React-18+-61DAFB?logo=react) ![Firebase](https://img.shields.io/badge/Firebase-Auth-orange?logo=firebase) ![License](https://img.shields.io/badge/License-MIT-green)
+## Features
 
----
+- **Quick add:** type "physics revise optics tomorrow urgent" and the subject, due date and priority are filled in
+- **Tasks:** steps, notes, priorities, search, filters, sorting, bulk actions, duplicate, and undo after deleting
+- **Today:** what is overdue, due today and coming up this week
+- **Calendar:** every deadline by month
+- **Focus timer:** focus and break sessions, logged against a task. It keeps running if you reload the page
+- **Progress:** focus minutes, finished tasks, streaks and time per subject
+- **Accounts:** each student's data is private and stored in the database
+- Light and dark theme, phone and desktop layouts, keyboard shortcuts (press `?`)
 
-## ✨ Features
+## Run it
 
-### 🎯 Core Features
-- **Task Management** - Create, edit, delete, and organize study tasks
-- **Smart Categories** - Auto-categorize tasks by subject
-- **Priority Levels** - High, Medium, Low priority with visual indicators
-- **Due Dates** - Set deadlines and track overdue tasks
-- **Task Completion** - Mark tasks as complete with visual feedback
-- **Search & Filter** - Quickly find tasks with advanced filtering
-- **Sorting Options** - Sort by due date, priority, title, or creation date
-- **Bulk Operations** - Select multiple tasks for batch actions
+You need [Node.js](https://nodejs.org/) 22.13 or newer. There is no database server to install.
 
-### 🔐 Authentication
-- **Firebase Authentication** - Secure user accounts
-- **Email/Password Login** - Simple authentication flow
-- **User Profiles** - Personalized experience for each user
-- **Data Isolation** - Each user's data is completely separate
-
-### 💾 Data Persistence
-- **LocalStorage** - Fast, offline-first data storage
-- **User-Specific Storage** - Data persists even after logout
-- **Automatic Saving** - All changes saved instantly
-- **Cross-Session** - Data persists across browser sessions
-
-### 📊 Statistics & Insights
-- **Task Analytics** - Track completed vs incomplete tasks
-- **Completion Rate** - Monitor your productivity
-- **Weekly Activity** - Visual charts of your study patterns
-- **Category Breakdown** - See progress by subject
-
-### 🎨 User Interface
-- **Modern Design** - Beautiful gradient backgrounds and glassmorphism
-- **Dark Mode Ready** - Automatically adapts to system theme
-- **Responsive Layout** - Works on desktop, tablet, and mobile
-- **Smooth Animations** - Polished interactions and transitions
-- **Intuitive Navigation** - Easy-to-use interface
-
-### ⚡ Performance
-- **Lazy Loading** - Components load on demand
-- **Optimized Rendering** - React hooks for efficient updates
-- **Fast Search** - Instant filtering and sorting
-- **Error Boundaries** - Graceful error handling
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- **Node.js** (v16 or higher) - [Download](https://nodejs.org/)
-- **npm** or **yarn** - Comes with Node.js
-- **Firebase Account** - [Sign up free](https://firebase.google.com/)
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/yourusername/studymate.git
-   cd studymate
-   ```
-
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
-
-3. **Configure Firebase**
-   
-   Create a Firebase project at [Firebase Console](https://console.firebase.google.com/)
-   
-   Update `src/firebase/firebase.js` with your config:
-   ```javascript
-   const firebaseConfig = {
-     apiKey: "YOUR_API_KEY",
-     authDomain: "YOUR_AUTH_DOMAIN",
-     projectId: "YOUR_PROJECT_ID",
-     storageBucket: "YOUR_STORAGE_BUCKET",
-     messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-     appId: "YOUR_APP_ID",
-     measurementId: "YOUR_MEASUREMENT_ID"
-   };
-   ```
-
-4. **Enable Firebase Authentication**
-   - Go to Firebase Console → Authentication
-   - Enable "Email/Password" sign-in method
-
-5. **Start the development server**
-   ```bash
-   npm start
-   ```
-
-6. **Open your browser**
-   
-   Navigate to [http://localhost:3000](http://localhost:3000)
-
----
-
-## 📖 Usage Guide
-
-### Creating Your First Task
-
-1. **Sign up** for an account or **Login** if you already have one
-2. Click **"Add New Task"** or navigate to `/add-task`
-3. Fill in the details:
-   - **Subject** - e.g., Mathematics, Physics, Chemistry (Required)
-   - **Topic** - e.g., Calculus, Mechanics (Required)
-   - **Due Date** - Set a deadline (Optional)
-   - **Priority** - Choose High, Medium, or Low
-   - **Notes** - Add any additional information (Optional)
-4. Click **"Create Task"**
-
-### Managing Tasks
-
-#### View All Tasks
-- Navigate to **"All Tasks"** to see your complete task list
-- Use the search bar to find specific tasks
-- Filter by status: All, Pending, or Completed
-- Sort by Due Date, Priority, Title, or Created Date
-
-#### Edit a Task
-1. Click the **"Edit"** button on any task
-2. Modify the details
-3. Click **"Save Changes"**
-
-#### Complete a Task
-- Click the **"Done"** button to mark as complete
-- Click again to mark as incomplete
-
-#### Delete a Task
-- Click the **"Delete"** button
-- Confirm the deletion
-
-#### Bulk Actions
-1. Select multiple tasks using checkboxes
-2. Use bulk actions:
-   - Mark all as complete
-   - Delete selected
-   - Clear selection
-
-### Viewing Statistics
-
-Navigate to **"Stats"** to see:
-- Total tasks count
-- Completion rate percentage
-- Weekly activity chart
-- Progress by category
-
-### Account Management
-
-Click on your profile icon to:
-- View account details
-- Logout from the app
-
----
-
-## 🏗️ Project Structure
-
-```
-studymate/
-├── public/
-│   ├── index.html
-│   └── ...
-├── src/
-│   ├── components/
-│   │   ├── ErrorFallback.js      # Error boundary component
-│   │   ├── Header.js              # Navigation header
-│   │   ├── LoadingScreen.js       # Loading indicator
-│   │   ├── Login.js               # Login form
-│   │   ├── SignUp.js              # Registration form
-│   │   ├── TaskForm.js            # Task creation/editing form
-│   │   ├── TaskItem.js            # Individual task card
-│   │   └── TaskList.js            # Task list view
-│   ├── pages/
-│   │   ├── HomePage.js            # Dashboard/home page
-│   │   ├── AccountPage.js         # User account page
-│   │   └── StatsPage.js           # Statistics page
-│   ├── hooks/
-│   │   ├── useAuth.js             # Authentication hook
-│   │   └── useTasks.js            # Task management hook
-│   ├── firebase/
-│   │   └── firebase.js            # Firebase configuration
-│   ├── utils/
-│   │   └── storageDebug.js        # Debug utilities
-│   ├── App.js                     # Main app component
-│   ├── index.js                   # App entry point
-│   └── index.css                  # Global styles
-├── package.json
-└── README.md
+```bash
+npm install
+npm run dev
 ```
 
----
+Open http://localhost:3000. The database is created at `data/studymate.db`.
 
-## 🛠️ Technologies Used
+To run the production version:
 
-### Frontend
-- **React 18** - UI library
-- **React Router v6** - Client-side routing
-- **Tailwind CSS** - Utility-first styling
-- **Lucide React** - Beautiful icons
-- **React Hot Toast** - Toast notifications
-
-### Backend/Services
-- **Firebase Authentication** - User management
-- **LocalStorage API** - Client-side data persistence
-
-### Development Tools
-- **Create React App** - Project setup
-- **ESLint** - Code linting
-- **Git** - Version control
-
----
-
-## 📱 Browser Support
-
-StudyMate works on all modern browsers:
-
-- ✅ Chrome (recommended)
-- ✅ Firefox
-- ✅ Safari
-- ✅ Edge
-- ✅ Opera
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Here's how you can help:
-
-1. **Fork the repository**
-2. **Create a feature branch**
-   ```bash
-   git checkout -b feature/AmazingFeature
-   ```
-3. **Commit your changes**
-   ```bash
-   git commit -m 'Add some AmazingFeature'
-   ```
-4. **Push to the branch**
-   ```bash
-   git push origin feature/AmazingFeature
-   ```
-5. **Open a Pull Request**
-
-### Contribution Guidelines
-
-- Follow existing code style
-- Write clear commit messages
-- Add comments for complex logic
-- Test your changes thoroughly
-- Update documentation as needed
-
----
-
-## 📄 License
-
-This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
-
-```
-MIT License
-
-Copyright (c) 2025 StudyMate
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+```bash
+npm run build
+npm start
 ```
 
----
+Open http://localhost:4000. Copy `.env.example` to `.env` to change the port or database location.
 
+## Test
 
-## 📊 Project Stats
+```bash
+npm test
+npm run lint
+```
 
-![GitHub stars](https://img.shields.io/github/stars/yourusername/studymate?style=social)
-![GitHub forks](https://img.shields.io/github/forks/yourusername/studymate?style=social)
-![GitHub issues](https://img.shields.io/github/issues/yourusername/studymate)
-![GitHub pull requests](https://img.shields.io/github/issues-pr/yourusername/studymate)
+## Technology
 
----
+| Part | Built with |
+| --- | --- |
+| Web app | React 19, React Router, Tailwind CSS 4, Vite |
+| API | Node.js, Express 5, Zod |
+| Database | SQLite (built into Node.js) |
+| Tests | Vitest, Testing Library, Supertest |
 
-## 🌟 Star History
+```
+server/            API, accounts, database and API tests
+src/pages/         one file per screen
+src/components/    shared interface pieces
+src/utils/         dates, quick add, statistics
+src/planner.jsx    the student's data and the actions on it
+src/focusTimer.jsx the focus timer
+```
 
-If you find StudyMate useful, please consider giving it a star on GitHub! ⭐
+### Security
 
----
+Passwords are hashed with scrypt. Sessions use an HttpOnly cookie and only a hash of the session token is stored.
+Login attempts are rate limited, and every query is limited to the signed-in student.
 
-<div align="center">
+## Moving from version 2
 
-**Made with ❤️ for students by students**
+Version 2 used Firebase accounts and kept tasks in the browser. Accounts do not carry over, so sign up again.
+If old tasks are found in the same browser at the same address, **Settings > Your data** offers to import them.
 
-**[⬆ Back to Top](#-studymate---smart-task-management-for-students)**
+## Deploying
 
-</div>
+Use a host that runs Node.js and keeps files between restarts, because the database is a file. Run `npm run build`,
+start with `npm start`, point `DATABASE_PATH` at the persistent disk, and set `TRUST_PROXY=1` behind an HTTPS proxy.
+
+## License
+
+[MIT](LICENSE)
