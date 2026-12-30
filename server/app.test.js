@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import request from 'supertest';
 import { createApp } from './app.js';
-import { openDatabase } from './db.js';
+import { openTestDatabase } from './testing.js';
 
 let db;
 let app;
-beforeEach(() => {
-    db = openDatabase();
+beforeEach(async () => {
+    db = await openTestDatabase();
     app = createApp({ db, limitLogins: false });
 });
 
@@ -29,7 +29,7 @@ describe('accounts', () => {
 
     test('passwords are stored hashed and never returned', async () => {
         const agent = await join();
-        expect(db.prepare('SELECT password_hash FROM users').get().password_hash).not.toContain('study-hard');
+        expect((await db.get('SELECT password_hash FROM users')).password_hash).not.toContain('study-hard');
         expect(JSON.stringify((await agent.get('/api/auth/me')).body)).not.toContain('password');
     });
 
@@ -75,7 +75,7 @@ describe('accounts', () => {
         await agent.delete('/api/account').send({ password: 'nope' }).expect(403);
         await agent.delete('/api/account').send({ password: 'study-hard' }).expect(204);
         for (const table of ['users', 'sessions', 'subjects', 'tasks', 'steps']) {
-            expect(db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n).toBe(0);
+            expect((await db.get(`SELECT count(*) AS n FROM ${table}`)).n).toBe(0);
         }
     });
 
@@ -161,6 +161,16 @@ test('nobody can read or change another student\'s data', async () => {
     const { body } = await riya.get('/api/planner');
     expect(body.tasks[0].title).toBe('Private');
     expect(body.subjects[0].name).toBe('Physics');
+});
+
+test('changes made at the same moment are all saved', async () => {
+    const agent = await join();
+    const titles = Array.from({ length: 12 }, (_, i) => `Task ${i}`);
+    const results = await Promise.all(titles.map((title) => agent.post('/api/tasks').send({ title, subject: 'Physics' })));
+    expect(results.map((r) => r.status)).toEqual(titles.map(() => 201));
+    const { tasks, subjects } = (await agent.get('/api/planner')).body;
+    expect(tasks).toHaveLength(12);
+    expect(subjects).toHaveLength(1);
 });
 
 describe('subjects and focus', () => {

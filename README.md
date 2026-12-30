@@ -15,7 +15,7 @@ A full-stack study planner. Plan tasks, focus on one at a time and see your prog
 
 ## Run it
 
-You need [Node.js](https://nodejs.org/) 22.13 or newer. There is no database server to install.
+You need [Node.js](https://nodejs.org/) 22.12 or newer. There is no database server to install.
 
 ```bash
 npm install
@@ -46,10 +46,11 @@ npm run lint
 | --- | --- |
 | Web app | React 19, React Router, Tailwind CSS 4, Vite |
 | API | Node.js, Express 5, Zod |
-| Database | SQLite (built into Node.js) |
+| Database | SQLite through libSQL: a local file, or a hosted Turso database |
 | Tests | Vitest, Testing Library, Supertest |
 
 ```
+api/               entry point on Vercel
 server/            API, accounts, database and API tests
 src/pages/         one file per screen
 src/components/    shared interface pieces
@@ -70,8 +71,12 @@ If old tasks are found in the same browser at the same address, **Settings > You
 
 ## Deploying
 
-Use a host that runs Node.js and keeps files between restarts, because the database is a file. Run `npm run build`,
-start with `npm start`, point `DATABASE_PATH` at the persistent disk, and set `TRUST_PROXY=1` behind an HTTPS proxy.
+**Vercel:** `vercel.json` has the build settings. Vercel does not keep files, so it needs a hosted database: create a
+[Turso](https://turso.tech) database and set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the project's environment
+variables. The tables are created on the first request.
+
+**Any Node.js host with a persistent disk:** run `npm run build`, start with `npm start`, point `DATABASE_PATH` at the
+disk, and set `TRUST_PROXY=1` behind an HTTPS proxy.
 
 ## License
 

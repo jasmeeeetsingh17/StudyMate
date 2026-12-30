@@ -41,7 +41,7 @@ export const taskCreate = z.object({
 export const taskUpdate = z.object(taskFields).partial();
 export const taskBulk = z.object({ ids, action: z.enum(['complete', 'reopen', 'delete', 'restore']) });
 export const taskImport = z.object({
-    tasks: z.array(taskCreate.extend({ completedAt: timestamp.nullable().default(null) })).min(1).max(2000),
+    tasks: z.array(taskCreate.omit({ steps: true }).extend({ completedAt: timestamp.nullable().default(null) })).min(1).max(2000),
 });
 
 export const focus = z.object({

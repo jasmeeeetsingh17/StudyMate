@@ -30,26 +30,27 @@ const readToken = (req) => {
 
 const cookieOptions = (req) => ({ httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/' });
 
-export const startSession = (db, req, res, userId) => {
+export const startSession = async (db, req, res, userId) => {
     const token = randomBytes(32).toString('base64url');
-    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
-    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-        .run(hashToken(token), userId, Date.now() + SESSION_MS);
+    await db.transaction((tx) => tx.batch([
+        ['DELETE FROM sessions WHERE expires_at < ?', Date.now()],
+        ['INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', hashToken(token), userId, Date.now() + SESSION_MS],
+    ]));
     res.cookie(COOKIE, token, { ...cookieOptions(req), maxAge: SESSION_MS });
 };
 
-export const endSession = (db, req, res) => {
+export const endSession = async (db, req, res) => {
     const token = readToken(req);
-    if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(token));
+    if (token) await db.run('DELETE FROM sessions WHERE token_hash = ?', hashToken(token));
     res.clearCookie(COOKIE, cookieOptions(req));
 };
 
-export const requireUser = (db) => (req, res, next) => {
+export const requireUser = (db) => async (req, res, next) => {
     const token = readToken(req);
-    const user = token && db.prepare(`
+    const user = token && await db.get(`
         SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id
         WHERE token_hash = ? AND expires_at > ?
-    `).get(hashToken(token), Date.now());
+    `, hashToken(token), Date.now());
     if (!user) return res.status(401).json({ error: 'Please log in.' });
     req.user = user;
     next();

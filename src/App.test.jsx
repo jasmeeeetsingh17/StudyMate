@@ -1,4 +1,4 @@
-// These tests run the real screens against the real API and an in-memory database.
+// These tests run the real screens against the real API and a temporary database.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -13,15 +13,15 @@ import { addDays, toDayKey } from './utils/dates';
 const load = createRequire(join(process.cwd(), 'package.json'));
 const request = load('supertest');
 const { createApp } = load('./server/app.js');
-const { openDatabase } = load('./server/db.js');
+const { openTestDatabase } = load('./server/testing.js');
 
 let agent;
 const planner = async () => (await agent.get('/api/planner')).body;
 const inDays = (days) => toDayKey(addDays(new Date(), days));
 
-beforeEach(() => {
+beforeEach(async () => {
     localStorage.clear();
-    agent = request.agent(createApp({ db: openDatabase(), limitLogins: false }));
+    agent = request.agent(createApp({ db: await openTestDatabase(), limitLogins: false }));
     vi.stubGlobal('fetch', async (path, { method = 'GET', body } = {}) => {
         const call = agent[method.toLowerCase()](path);
         const response = await (body ? call.type('json').send(body) : call);

@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
-import { transaction } from './db.js';
 import { endSession, hashPassword, requireUser, startSession, verifyPassword } from './auth.js';
 import * as schema from './validation.js';
 
@@ -44,17 +43,18 @@ export const createApp = ({ db, distPath, limitLogins = true, trustProxy = false
             message: { error: 'Too many attempts. Please try again in a few minutes.' },
         })
         : (req, res, next) => next();
-    const findByEmail = (email) => db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    const findByEmail = (email) => db.get('SELECT * FROM users WHERE email = ?', email);
 
     api.post('/auth/signup', limiter, async (req, res) => {
         const { name, email, password } = parse(schema.signup, req.body);
         const passwordHash = await hashPassword(password);
-        if (findByEmail(email)) throw fail(409, 'This email is already registered. Please log in instead.');
-        const { lastInsertRowid } = db.prepare(
-            'INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, ?)'
-        ).run(name, email, passwordHash, now());
-        startSession(db, req, res, lastInsertRowid);
-        res.status(201).json({ user: publicUser(findByEmail(email)) });
+        const user = await db.get(`
+            INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT (email) DO NOTHING RETURNING *
+        `, name, email, passwordHash, now());
+        if (!user) throw fail(409, 'This email is already registered. Please log in instead.');
+        await startSession(db, req, res, user.id);
+        res.status(201).json({ user: publicUser(user) });
     });
 
     // Compared against when the email is unknown, so both cases take equally long.
@@ -62,15 +62,15 @@ export const createApp = ({ db, distPath, limitLogins = true, trustProxy = false
 
     api.post('/auth/login', limiter, async (req, res) => {
         const { email, password } = parse(schema.login, req.body);
-        const user = findByEmail(email);
+        const user = await findByEmail(email);
         const matches = await verifyPassword(password, user?.password_hash ?? await decoyHash);
         if (!user || !matches) throw fail(401, 'Incorrect email or password.');
-        startSession(db, req, res, user.id);
+        await startSession(db, req, res, user.id);
         res.json({ user: publicUser(user) });
     });
 
-    api.post('/auth/logout', (req, res) => {
-        endSession(db, req, res);
+    api.post('/auth/logout', async (req, res) => {
+        await endSession(db, req, res);
         res.status(204).end();
     });
 
@@ -79,9 +79,9 @@ export const createApp = ({ db, distPath, limitLogins = true, trustProxy = false
 
     api.get('/auth/me', (req, res) => res.json({ user: publicUser(req.user) }));
 
-    api.patch('/account', (req, res) => {
+    api.patch('/account', async (req, res) => {
         const { name = req.user.name, dailyGoal = req.user.daily_goal } = parse(schema.account, req.body);
-        db.prepare('UPDATE users SET name = ?, daily_goal = ? WHERE id = ?').run(name, dailyGoal, req.user.id);
+        await db.run('UPDATE users SET name = ?, daily_goal = ? WHERE id = ?', name, dailyGoal, req.user.id);
         res.json({ user: publicUser({ ...req.user, name, daily_goal: dailyGoal }) });
     });
 
@@ -93,61 +93,78 @@ export const createApp = ({ db, distPath, limitLogins = true, trustProxy = false
         const { currentPassword, newPassword } = parse(schema.passwordChange, req.body);
         await checkPassword(req, currentPassword);
         const passwordHash = await hashPassword(newPassword);
-        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, req.user.id);
         // Sign out every device, then this one back in.
-        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(req.user.id);
-        startSession(db, req, res, req.user.id);
+        await db.transaction((tx) => tx.batch([
+            ['UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, req.user.id],
+            ['DELETE FROM sessions WHERE user_id = ?', req.user.id],
+        ]));
+        await startSession(db, req, res, req.user.id);
         res.status(204).end();
     });
 
     api.delete('/account', limiter, async (req, res) => {
         await checkPassword(req, parse(schema.passwordOnly, req.body).password);
-        endSession(db, req, res);
-        db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
+        const { id } = req.user;
+        // Spelled out rather than left to foreign keys, which not every host enforces.
+        await db.transaction((tx) => tx.batch([
+            ['DELETE FROM steps WHERE task_id IN (SELECT id FROM tasks WHERE user_id = ?)', id],
+            ['DELETE FROM focus_sessions WHERE user_id = ?', id],
+            ['DELETE FROM tasks WHERE user_id = ?', id],
+            ['DELETE FROM subjects WHERE user_id = ?', id],
+            ['DELETE FROM sessions WHERE user_id = ?', id],
+            ['DELETE FROM users WHERE id = ?', id],
+        ]));
+        await endSession(db, req, res);
         res.status(204).end();
     });
 
     // ---------- Subjects ----------
-    const listSubjects = (userId) =>
-        db.prepare('SELECT id, name, color FROM subjects WHERE user_id = ? ORDER BY name').all(userId);
+    const listSubjects = (userId, source = db) =>
+        source.all('SELECT id, name, color FROM subjects WHERE user_id = ? ORDER BY name', userId);
 
     // Finds the subject by name or creates it with the least used colour.
-    const subjectIdFor = (userId, name) => {
+    const subjectIdFor = async (tx, userId, name) => {
         if (!name) return null;
-        const existing = db.prepare('SELECT id FROM subjects WHERE user_id = ? AND name = ?').get(userId, name);
+        const existing = await tx.get('SELECT id FROM subjects WHERE user_id = ? AND name = ?', userId, name);
         if (existing) return existing.id;
-        const used = listSubjects(userId).map((subject) => subject.color);
+        const used = (await listSubjects(userId, tx)).map((subject) => subject.color);
         const count = (color) => used.filter((c) => c === color).length;
         const color = [1, 2, 3, 4, 5, 6, 7, 8].reduce((best, c) => (count(c) < count(best) ? c : best));
-        return db.prepare('INSERT INTO subjects (user_id, name, color) VALUES (?, ?, ?)')
-            .run(userId, name, color).lastInsertRowid;
+        return (await tx.get('INSERT INTO subjects (user_id, name, color) VALUES (?, ?, ?) RETURNING id', userId, name, color)).id;
     };
 
-    api.patch('/subjects/:id', (req, res) => {
+    api.patch('/subjects/:id', async (req, res) => {
         const changes = parse(schema.subject, req.body);
-        const current = db.prepare('SELECT * FROM subjects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+        const current = await db.get('SELECT * FROM subjects WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
         if (!current) throw fail(404, 'Subject not found.');
         const { name, color } = { ...current, ...changes };
-        const clash = db.prepare('SELECT 1 FROM subjects WHERE user_id = ? AND name = ? AND id <> ?')
-            .get(req.user.id, name, current.id);
+        const clash = await db.get('SELECT 1 FROM subjects WHERE user_id = ? AND name = ? AND id <> ?', req.user.id, name, current.id);
         if (clash) throw fail(409, 'You already have a subject with that name.');
-        db.prepare('UPDATE subjects SET name = ?, color = ? WHERE id = ?').run(name, color, current.id);
-        res.json({ subjects: listSubjects(req.user.id) });
+        await db.run('UPDATE subjects SET name = ?, color = ? WHERE id = ?', name, color, current.id);
+        res.json({ subjects: await listSubjects(req.user.id) });
     });
 
-    api.delete('/subjects/:id', (req, res) => {
-        db.prepare('DELETE FROM subjects WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
-        res.json({ subjects: listSubjects(req.user.id) });
+    api.delete('/subjects/:id', async (req, res) => {
+        const [id, userId] = [req.params.id, req.user.id];
+        await db.transaction((tx) => tx.batch([
+            ['UPDATE tasks SET subject_id = NULL WHERE subject_id = ? AND user_id = ?', id, userId],
+            ['UPDATE focus_sessions SET subject_id = NULL WHERE subject_id = ? AND user_id = ?', id, userId],
+            ['DELETE FROM subjects WHERE id = ? AND user_id = ?', id, userId],
+        ]));
+        res.json({ subjects: await listSubjects(req.user.id) });
     });
 
     // ---------- Tasks ----------
-    const listTasks = (userId) => {
-        const steps = Map.groupBy(db.prepare(`
-            SELECT steps.* FROM steps JOIN tasks ON tasks.id = steps.task_id
-            WHERE tasks.user_id = ? ORDER BY steps.position
-        `).all(userId), (step) => step.task_id);
-        return db.prepare('SELECT * FROM tasks WHERE user_id = ? AND deleted_at IS NULL ORDER BY id').all(userId)
-            .map((task) => ({
+    const listTasks = async (userId) => {
+        const [tasks, allSteps] = await Promise.all([
+            db.all('SELECT * FROM tasks WHERE user_id = ? AND deleted_at IS NULL ORDER BY id', userId),
+            db.all(`
+                SELECT steps.* FROM steps JOIN tasks ON tasks.id = steps.task_id
+                WHERE tasks.user_id = ? ORDER BY steps.position
+            `, userId),
+        ]);
+        const steps = Map.groupBy(allSteps, (step) => step.task_id);
+        return tasks.map((task) => ({
                 id: task.id,
                 subjectId: task.subject_id,
                 title: task.title,
@@ -161,103 +178,110 @@ export const createApp = ({ db, distPath, limitLogins = true, trustProxy = false
             }));
     };
 
-    const saveSteps = (taskId, steps) => {
-        db.prepare('DELETE FROM steps WHERE task_id = ?').run(taskId);
-        const insert = db.prepare('INSERT INTO steps (task_id, title, done, position) VALUES (?, ?, ?, ?)');
-        steps.forEach((step, position) => insert.run(taskId, step.title, step.done ? 1 : 0, position));
-    };
+    const saveSteps = (tx, taskId, steps) => tx.batch([
+        ['DELETE FROM steps WHERE task_id = ?', taskId],
+        ...steps.map((step, position) =>
+            ['INSERT INTO steps (task_id, title, done, position) VALUES (?, ?, ?, ?)', taskId, step.title, step.done ? 1 : 0, position]),
+    ]);
 
-    const insertTask = (userId, task) => {
-        const time = now();
-        const { lastInsertRowid } = db.prepare(`
-            INSERT INTO tasks (user_id, subject_id, title, notes, due_date, priority, completed_at, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(userId, subjectIdFor(userId, task.subject), task.title, task.notes, task.dueDate,
-            task.priority, task.completedAt ?? null, time, time);
-        saveSteps(lastInsertRowid, task.steps);
-        return lastInsertRowid;
-    };
+    const insertTask = (userId, subjectId, task) => [`
+        INSERT INTO tasks (user_id, subject_id, title, notes, due_date, priority, completed_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+    `, userId, subjectId, task.title, task.notes, task.dueDate, task.priority, task.completedAt ?? null, now(), now()];
 
     // Task changes answer with the full lists, so the screen always matches the database.
-    const sendPlanner = (req, res, extra = {}) =>
-        res.json({ tasks: listTasks(req.user.id), subjects: listSubjects(req.user.id), ...extra });
+    const sendPlanner = async (req, res, extra = {}) => {
+        const [tasks, subjects] = await Promise.all([listTasks(req.user.id), listSubjects(req.user.id)]);
+        res.json({ tasks, subjects, ...extra });
+    };
 
-    const listFocus = (userId) => db.prepare(`
+    const listFocus = (userId) => db.all(`
         SELECT id, subject_id AS subjectId, task_id AS taskId, minutes, completed_at AS completedAt
         FROM focus_sessions WHERE user_id = ? ORDER BY completed_at
-    `).all(userId);
+    `, userId);
 
-    api.get('/planner', (req, res) => sendPlanner(req, res, { focus: listFocus(req.user.id) }));
+    api.get('/planner', async (req, res) => sendPlanner(req, res, { focus: await listFocus(req.user.id) }));
 
-    api.post('/tasks', (req, res) => {
+    api.post('/tasks', async (req, res) => {
         const task = parse(schema.taskCreate, req.body);
-        const id = transaction(db, () => insertTask(req.user.id, task));
+        const id = await db.transaction(async (tx) => {
+            const subjectId = await subjectIdFor(tx, req.user.id, task.subject);
+            const row = await tx.get(...insertTask(req.user.id, subjectId, task));
+            if (task.steps.length) await saveSteps(tx, row.id, task.steps);
+            return row.id;
+        });
         res.status(201);
-        sendPlanner(req, res, { id });
+        await sendPlanner(req, res, { id });
     });
 
-    api.post('/tasks/import', (req, res) => {
+    api.post('/tasks/import', async (req, res) => {
         const { tasks } = parse(schema.taskImport, req.body);
-        transaction(db, () => tasks.forEach((task) => insertTask(req.user.id, task)));
+        await db.transaction(async (tx) => {
+            const subjectIds = new Map();
+            for (const { subject } of tasks) {
+                if (!subjectIds.has(subject)) subjectIds.set(subject, await subjectIdFor(tx, req.user.id, subject));
+            }
+            await tx.batch(tasks.map((task) => insertTask(req.user.id, subjectIds.get(task.subject), task)));
+        });
         res.status(201);
-        sendPlanner(req, res);
+        await sendPlanner(req, res);
     });
 
-    api.post('/tasks/bulk', (req, res) => {
+    api.post('/tasks/bulk', async (req, res) => {
         const { ids, action } = parse(schema.taskBulk, req.body);
         const time = now();
         const statement = {
-            complete: 'UPDATE tasks SET completed_at = :time, updated_at = :time WHERE completed_at IS NULL',
-            reopen: 'UPDATE tasks SET completed_at = NULL, updated_at = :time WHERE completed_at IS NOT NULL',
-            delete: 'UPDATE tasks SET deleted_at = :time WHERE deleted_at IS NULL',
-            restore: 'UPDATE tasks SET deleted_at = NULL, updated_at = :time WHERE deleted_at IS NOT NULL',
+            complete: 'UPDATE tasks SET completed_at = ?1, updated_at = ?1 WHERE completed_at IS NULL',
+            reopen: 'UPDATE tasks SET completed_at = NULL, updated_at = ?1 WHERE completed_at IS NOT NULL',
+            delete: 'UPDATE tasks SET deleted_at = ?1 WHERE deleted_at IS NULL',
+            restore: 'UPDATE tasks SET deleted_at = NULL, updated_at = ?1 WHERE deleted_at IS NOT NULL',
         }[action];
-        transaction(db, () => {
-            const update = db.prepare(`${statement} AND id = :id AND user_id = :userId`);
-            ids.forEach((id) => update.run({ time, id, userId: req.user.id }));
-            // Deleted tasks are kept for a day so Undo works, then removed for good.
-            db.prepare('DELETE FROM tasks WHERE user_id = ? AND deleted_at < ?')
-                .run(req.user.id, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
-        });
-        sendPlanner(req, res);
+        // Deleted tasks are kept for a day so Undo works, then removed for good.
+        const expired = [req.user.id, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()];
+        const expiredIds = '(SELECT id FROM tasks WHERE user_id = ? AND deleted_at < ?)';
+        await db.transaction((tx) => tx.batch([
+            ...ids.map((id) => [`${statement} AND user_id = ?2 AND id = ?3`, time, req.user.id, id]),
+            [`DELETE FROM steps WHERE task_id IN ${expiredIds}`, ...expired],
+            [`UPDATE focus_sessions SET task_id = NULL WHERE task_id IN ${expiredIds}`, ...expired],
+            ['DELETE FROM tasks WHERE user_id = ? AND deleted_at < ?', ...expired],
+        ]));
+        await sendPlanner(req, res);
     });
 
-    api.patch('/tasks/:id', (req, res) => {
+    api.patch('/tasks/:id', async (req, res) => {
         const changes = parse(schema.taskUpdate, req.body);
-        transaction(db, () => {
-            const task = db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ? AND deleted_at IS NULL')
-                .get(req.params.id, req.user.id);
+        await db.transaction(async (tx) => {
+            const task = await tx.get('SELECT * FROM tasks WHERE id = ? AND user_id = ? AND deleted_at IS NULL', req.params.id, req.user.id);
             if (!task) throw fail(404, 'This task no longer exists.');
-            db.prepare(`
+            await tx.run(`
                 UPDATE tasks SET subject_id = ?, title = ?, notes = ?, due_date = ?, priority = ?, updated_at = ? WHERE id = ?
-            `).run(
-                changes.subject === undefined ? task.subject_id : subjectIdFor(req.user.id, changes.subject),
+            `,
+                changes.subject === undefined ? task.subject_id : await subjectIdFor(tx, req.user.id, changes.subject),
                 changes.title ?? task.title,
                 changes.notes ?? task.notes,
                 changes.dueDate === undefined ? task.due_date : changes.dueDate,
                 changes.priority ?? task.priority,
                 now(),
-                task.id
-            );
-            if (changes.steps) saveSteps(task.id, changes.steps);
+                task.id);
+            if (changes.steps) await saveSteps(tx, task.id, changes.steps);
         });
-        sendPlanner(req, res);
+        await sendPlanner(req, res);
     });
 
     // ---------- Focus sessions ----------
-    api.post('/focus', (req, res) => {
+    api.post('/focus', async (req, res) => {
         const session = parse(schema.focus, req.body);
-        const owned = (table, id) => {
+        const owned = async (table, id) => {
             if (id === null) return null;
-            return db.prepare(`SELECT id FROM ${table} WHERE id = ? AND user_id = ?`).get(id, req.user.id)?.id ?? null;
+            return (await db.get(`SELECT id FROM ${table} WHERE id = ? AND user_id = ?`, id, req.user.id))?.id ?? null;
         };
         // The same session sent twice (two open tabs, a retry) is only counted once.
-        db.prepare(`
+        await db.run(`
             INSERT INTO focus_sessions (user_id, client_id, subject_id, task_id, minutes, completed_at)
             VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, client_id) DO NOTHING
-        `).run(req.user.id, session.clientId, owned('subjects', session.subjectId), owned('tasks', session.taskId),
-            session.minutes, new Date(session.completedAt).toISOString());
-        res.status(201).json({ focus: listFocus(req.user.id) });
+        `, req.user.id, session.clientId, await owned('subjects', session.subjectId), await owned('tasks', session.taskId),
+        session.minutes, new Date(session.completedAt).toISOString());
+        res.status(201).json({ focus: await listFocus(req.user.id) });
     });
 
     api.use((req, res, next) => next(fail(404, 'Not found.')));

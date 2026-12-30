@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { createClient } from '@libsql/client';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -59,23 +60,36 @@ CREATE TABLE IF NOT EXISTS focus_sessions (
 );
 `;
 
-export const openDatabase = (path = ':memory:') => {
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-    const db = new DatabaseSync(path);
-    db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;');
-    db.exec(SCHEMA);
-    return db;
+const queries = (target) => {
+    const all = async (sql, ...args) => (await target.execute({ sql, args })).rows;
+    return { all, get: async (...query) => (await all(...query))[0], run: all };
 };
 
-// node:sqlite is synchronous, so nothing else can run between BEGIN and COMMIT.
-export const transaction = (db, work) => {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-        const result = work();
-        db.exec('COMMIT');
-        return result;
-    } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-    }
+// Opens a database file on this computer, or a hosted libSQL database when `url` is given.
+export const openDatabase = async ({ path, url, authToken }) => {
+    if (path) mkdirSync(dirname(path), { recursive: true });
+    const client = createClient({ url: url || pathToFileURL(path).href, authToken });
+    await client.executeMultiple(SCHEMA);
+
+    // One transaction at a time, because a database file only allows a single writer.
+    let last = Promise.resolve();
+    const transaction = (work) => {
+        const job = last.then(async () => {
+            const tx = await client.transaction('write');
+            try {
+                const result = await work({
+                    ...queries(tx),
+                    batch: (statements) => tx.batch(statements.map(([sql, ...args]) => ({ sql, args }))),
+                });
+                await tx.commit();
+                return result;
+            } finally {
+                tx.close(); // rolls back unless it was committed
+            }
+        });
+        last = job.catch(() => {});
+        return job;
+    };
+
+    return { ...queries(client), transaction, close: () => client.close() };
 };
