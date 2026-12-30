@@ -1,0 +1,15 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+coverage/
+
+# local database
+data/
+
+.env
+.env.local
+.DS_Store
+*.log
+
+.vercel
